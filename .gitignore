@@ -1,0 +1,37 @@
+# ---- NEVER upload: store data (orders, customers, designs, photos, logins, Razorpay keys) ----
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+.secret
+.env
+.env.*
+!.env.example
+
+# ---- NEVER upload: app signing keys & passwords ----
+*.keystore
+*.jks
+*.p12
+*.pem
+signing-key-info.txt
+vps-target.txt
+
+# ---- built / downloaded files (rebuilt automatically) ----
+node_modules/
+client/dist/
+client/dist-app/
+client/dist-admin/
+mobile/*/android/
+*.apk
+*.aab
+*.tgz
+*.zip
+*.log
+
+# ---- Windows / editor clutter ----
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

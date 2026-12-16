@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#4a1547" />
+<title>YES Print — offline</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  body { background: linear-gradient(135deg, #4a1547, #8a2a87); color: #fff; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; box-sizing: border-box; }
+  .box { max-width: 360px; }
+  img { width: 76px; height: 76px; border-radius: 20px; box-shadow: 0 12px 30px rgba(0,0,0,.3); margin-bottom: 22px; }
+  h1 { font-size: 1.4rem; margin: 0 0 10px; }
+  p { color: #ecd6ec; line-height: 1.5; margin: 0 0 22px; }
+  button { background: #fff; color: #4a1547; border: 0; font: inherit; font-weight: 700; padding: 14px 32px; border-radius: 999px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <img src="/icons/icon-192.png" alt="" />
+    <h1>You're offline</h1>
+    <p>We can't reach YES Print right now. Check your internet connection and try again.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "appId": "com.yesprintit.app",
+  "appName": "YES Print",
+  "webDir": "../../client/dist-app",
+  "backgroundColor": "#4a1547",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true,
+    "url": "http://192.168.1.5:8080/?app=customer",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}

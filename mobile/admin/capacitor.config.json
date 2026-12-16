@@ -1,0 +1,16 @@
+{
+  "appId": "com.yesprintit.admin",
+  "appName": "YES Print Admin",
+  "webDir": "../../client/dist-admin",
+  "backgroundColor": "#4a1547",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true,
+    "url": "http://192.168.1.5:8080/admin?app=admin",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>YES Print</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  body { background: linear-gradient(135deg, #4a1547, #8a2a87); color: #fff; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; box-sizing: border-box; }
+  .box { max-width: 360px; }
+  .logo { width: 72px; height: 72px; border-radius: 20px; background: linear-gradient(135deg, #b23bb0, #7a1f7a); margin: 0 auto 22px; display: grid; place-items: center; font-weight: 800; line-height: .95; box-shadow: 0 12px 30px rgba(0,0,0,.3); }
+  h1 { font-size: 1.4rem; margin: 0 0 10px; }
+  p { color: #ecd6ec; margin: 0 0 8px; line-height: 1.5; }
+  .addr { font-family: monospace; background: rgba(255,255,255,.1); padding: 4px 10px; border-radius: 8px; display: inline-block; margin: 6px 0 18px; word-break: break-all; }
+  a.btn { display: inline-block; background: #fff; color: #4a1547; text-decoration: none; font-weight: 700; padding: 14px 32px; border-radius: 999px; margin-top: 10px; }
+  small { display: block; margin-top: 22px; color: #dcaee0; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="logo">yes<br>print</div>
+    <h1>Can't reach the YES Print server</h1>
+    <p>Check that this phone is connected to the internet / office Wi-Fi and that the store server is running.</p>
+    <div class="addr">http://192.168.1.50:8080</div><br>
+    <a class="btn" id="retry" href="http://192.168.1.50:8080/">Try again</a>
+    <small>If the server's address has changed, the app needs a new address (see ANDROID.md).</small>
+  </div>
+  <script>
+    // reopen the right start page for this app (customer or admin)
+    try {
+      var mode = localStorage.getItem('yp_app_mode');
+      if (mode === 'admin') document.getElementById('retry').href = 'http://192.168.1.50:8080/admin?app=admin';
+      else document.getElementById('retry').href = 'http://192.168.1.50:8080/?app=customer';
+    } catch (e) {}
+  </script>
+</body>
+</html>
