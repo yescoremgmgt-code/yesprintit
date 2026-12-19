@@ -13,7 +13,9 @@ export const isNativeApp = () => !!(window.Capacitor && window.Capacitor.isNativ
 export const isInstalledApp = () => {
   if (isNativeApp()) return true;
   try {
-    return window.matchMedia('(display-mode: standalone)').matches || document.referrer.startsWith('android-app://');
+    // Only the app's own window counts. (Not document.referrer: links opened from WhatsApp, Gmail etc.
+    // also arrive with an android-app:// referrer, and those visitors are in normal Chrome.)
+    return window.matchMedia('(display-mode: standalone)').matches;
   } catch {
     return false;
   }
