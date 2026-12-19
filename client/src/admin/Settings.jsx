@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../lib/api.js';
+import { api, uploadTo } from '../lib/api.js';
 import { useStore } from '../lib/store.jsx';
 import { Icon, Spinner, ErrorBox, Field } from '../components/ui.jsx';
 import { inr, fmtDate, fmtSize } from '../lib/format.js';
@@ -143,6 +143,7 @@ export function SettingsAdmin() {
       </div>
       <div className="grid g2" style={{ alignItems: 'start', marginTop: 20 }}>
         <BackupCard />
+        <AppDownloadCard />
         <AndroidCard />
       </div>
     </>
@@ -352,6 +353,93 @@ function OnlinePaymentsCard({ initial }) {
           </details>
         </>
       )}
+    </div>
+  );
+}
+
+
+/** The Android app customers download from the website's "Get the app" page. */
+function AppDownloadCard() {
+  const { notify, reloadConfig } = useStore();
+  const [m, setM] = useState(null);
+  const [pct, setPct] = useState(null);
+  const [error, setError] = useState('');
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    api('/api/admin/app').then(setM).catch(() => setM({}));
+  }, []);
+  if (!m) return <div className="card card-pad"><Spinner /></div>;
+
+  async function upload(file) {
+    setError('');
+    if (!file.name.toLowerCase().endsWith('.apk')) return setError('Choose the .apk file — open the PWABuilder zip and pick the file ending in .apk.');
+    setPct(0);
+    try {
+      const out = await uploadTo(`/api/admin/app?version=${encodeURIComponent(m.version || '')}`, file, setPct);
+      setM(out);
+      reloadConfig?.();
+      notify('App uploaded — customers can download it now');
+    } catch (e) {
+      setError(e.message.includes('413') || /too large/i.test(e.message) ? 'File too large for the server (max 30 MB).' : e.message);
+    } finally {
+      setPct(null);
+    }
+  }
+  async function save() {
+    setError('');
+    try {
+      setM(await api('/api/admin/app', { method: 'PUT', body: { version: m.version || '', notes: m.notes || '', enabled: !!m.enabled } }));
+      setDirty(false);
+      reloadConfig?.();
+      notify('Saved');
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  async function remove() {
+    if (!window.confirm('Remove the app from the website? The "Get the app" page will say "coming soon".')) return;
+    await api('/api/admin/app', { method: 'DELETE' });
+    setM({ enabled: false, downloads: m.downloads });
+    reloadConfig?.();
+  }
+  const set = (k, v) => { setM({ ...m, [k]: v }); setDirty(true); };
+
+  return (
+    <div className="card card-pad stack">
+      <div className="row">
+        <h3 style={{ margin: 0 }}>App download for customers</h3>
+        <div className="spacer" />
+        {m.file_present && m.enabled ? <span className="status p-paid">On the website</span> : <span className="status s-cancelled">Not available</span>}
+      </div>
+      <p className="small muted" style={{ margin: 0 }}>
+        Upload the <b>customer</b> app here (the .apk from your PWABuilder zip). Customers download it from the <a href="/app" target="_blank" rel="noreferrer">Get the app</a> page.
+        Never upload the <b>admin</b> app here.
+      </p>
+      {m.file_present && (
+        <div className="info-box small">
+          <b>{m.original_name || 'yesprint.apk'}</b> · {fmtSize(m.size || 0)} · uploaded {fmtDate(m.uploaded_at)} · downloaded <b>{m.downloads || 0}</b> times
+        </div>
+      )}
+      <label className="btn btn-outline btn-sm" style={{ alignSelf: 'flex-start', cursor: 'pointer' }}>
+        <Icon name="upload" size={15} /> {pct !== null ? `Uploading… ${pct}%` : m.file_present ? 'Upload a new version' : 'Upload the app (.apk)'}
+        <input type="file" hidden accept=".apk,application/vnd.android.package-archive" disabled={pct !== null} onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); }} />
+      </label>
+      <div className="grid g2" style={{ gap: 10 }}>
+        <Field label="Version (shown to customers)" hint="e.g. 1.0 or 2026.12">
+          <input className="input" value={m.version || ''} maxLength={30} onChange={(e) => set('version', e.target.value)} />
+        </Field>
+        <Field label="Show on the website">
+          <label className="switch" style={{ marginTop: 8 }}><input type="checkbox" checked={!!m.enabled} disabled={!m.file_present} onChange={(e) => set('enabled', e.target.checked)} /> Customers can download it</label>
+        </Field>
+      </div>
+      <Field label="What's new (optional)">
+        <textarea className="input" rows={2} maxLength={500} value={m.notes || ''} onChange={(e) => set('notes', e.target.value)} />
+      </Field>
+      <ErrorBox error={error} />
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn btn-primary btn-sm" disabled={!dirty} onClick={save}>Save</button>
+        {m.file_present && <button className="btn btn-outline btn-sm" onClick={remove}>Remove app</button>}
+      </div>
     </div>
   );
 }

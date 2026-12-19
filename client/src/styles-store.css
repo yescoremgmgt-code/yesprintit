@@ -303,3 +303,42 @@
 /* in the narrow admin side column: name on its own line, then amount + when */
 .pay-card .pay-edit-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; }
 .pay-card .pay-edit-row > :first-child { grid-column: 1 / -1; }
+
+/* ---------- Get the app ---------- */
+.app-strip { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--line); }
+.app-strip img { width: 36px; height: 36px; border-radius: 9px; flex: none; box-shadow: 0 2px 6px rgba(58, 15, 54, .25); }
+.app-strip span { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.app-strip b { font-size: .86rem; color: var(--ink); }
+.app-strip small { font-size: .74rem; color: var(--muted); }
+.app-strip-btn { background: var(--gloss, var(--brand)); color: #fff !important; box-shadow: 0 2px 0 var(--edge, #5a1758); }
+.app-strip > button { border: 0; background: none; color: var(--muted); padding: 4px; cursor: pointer; flex: none; }
+.nav-app { display: none !important; }
+@media (max-width: 960px) { .nav-app { display: inline-flex !important; align-items: center; gap: 6px; } }
+
+.getapp-hero { background: radial-gradient(1000px 400px at 85% -10%, rgba(192, 77, 190, .35), transparent 60%), linear-gradient(160deg, #3a0f36, #6a1f66 60%, #8e2b8c); color: #fff; }
+.getapp-hero-in { display: flex; gap: 28px; align-items: flex-start; padding-top: 48px; padding-bottom: 48px; }
+.getapp-icon { width: 120px; height: 120px; border-radius: 28px; flex: none; box-shadow: 0 6px 0 rgba(0, 0, 0, .25), 0 20px 40px -12px rgba(0, 0, 0, .6); background: #fff; }
+.getapp-head { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.getapp-head .eyebrow { color: #f6c9f5; }
+.getapp-head h1 { color: #fff; margin: 0; font-size: clamp(1.8rem, 4vw, 2.6rem); }
+.getapp-head p { margin: 0; color: #f3dff3; max-width: 560px; }
+.getapp-head .info-box, .getapp-head .ok-box { color: var(--ink); max-width: 560px; }
+.getapp-cta { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.getapp-cta .btn-primary { background: #fff; color: var(--plum-800); box-shadow: 0 4px 0 rgba(0, 0, 0, .25); }
+.getapp-cta .muted { color: #e9cfe9 !important; }
+.getapp-desk { margin-top: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .2); border-radius: 14px; padding: 12px 14px; }
+.getapp-desk .code-inline { background: #fff; color: var(--plum-800); }
+.getapp-body { padding-top: 28px; padding-bottom: 56px; }
+.getapp-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; align-items: start; }
+.getapp-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.getapp-why { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.getapp-why li { display: flex; gap: 8px; align-items: flex-start; }
+.getapp-why svg { color: var(--green-600); flex: none; margin-top: 3px; }
+@media (max-width: 760px) {
+  .getapp-hero-in { flex-direction: column; align-items: center; text-align: center; padding-top: 32px; padding-bottom: 32px; gap: 16px; }
+  .getapp-icon { width: 96px; height: 96px; border-radius: 24px; }
+  .getapp-head { align-items: center; }
+  .getapp-cta { align-items: center; }
+  .getapp-cta .btn { width: 100%; justify-content: center; }
+  .getapp-grid { grid-template-columns: 1fr; }
+}

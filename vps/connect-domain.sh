@@ -32,6 +32,14 @@ for f in /etc/cloudflared/config.yml /etc/cloudflared/config.yaml /root/.cloudfl
 done
 CF_TOKEN=0
 if [ -n "$CF_UNIT" ] && systemctl cat "$CF_UNIT" 2>/dev/null | grep -q -- '--token'; then CF_TOKEN=1; fi
+# A config file can be left over from an old setup: use the tunnel route only if cloudflared is running
+# and no web server (Caddy / nginx) is serving this VPS.
+WEB_ACTIVE=0
+{ systemctl is-active --quiet caddy 2>/dev/null || systemctl is-active --quiet nginx 2>/dev/null; } && WEB_ACTIVE=1
+if [ "$WEB_ACTIVE" = 1 ] || ! pgrep -x cloudflared >/dev/null; then
+  [ -n "$CF_CFG" ] && echo "(Ignoring $CF_CFG - cloudflared is not what serves this VPS.)"
+  CF_CFG=""; CF_TOKEN=0
+fi
 
 if [ "$CF_TOKEN" = 1 ] && [ -z "$CF_CFG" ]; then
   line
@@ -102,7 +110,14 @@ if systemctl is-active --quiet caddy 2>/dev/null && [ -f /etc/caddy/Caddyfile ];
   else
     cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-yesprint-$STAMP"
     printf '\n%s {\n\trequest_body {\n\t\tmax_size 30MB\n\t}\n\treverse_proxy 127.0.0.1:%s\n}\n' "$DOMAIN" "$PORT" >> /etc/caddy/Caddyfile
-    caddy validate --config /etc/caddy/Caddyfile >/dev/null && systemctl reload caddy && echo "  Added and reloaded Caddy."
+    if caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
+      systemctl reload caddy && echo "  Added $DOMAIN to Caddy and reloaded it (Caddy gets the HTTPS certificate by itself)."
+    else
+      cp "/etc/caddy/Caddyfile.bak-yesprint-$STAMP" /etc/caddy/Caddyfile
+      echo "  Caddy did not accept the change - put the old Caddyfile back. Send this to Claude:"
+      caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile 2>&1 | tail -5
+      exit 1
+    fi
   fi
   NGINX_OR_CADDY=1
 fi
@@ -128,9 +143,10 @@ if [ -n "$NGINX_OR_CADDY" ]; then
   IP="$(curl -s4 --max-time 5 https://api.ipify.org || hostname -I | awk '{print $1}')"
   line
   echo "  Now in Cloudflare -> DNS for yescore.dpdns.org:"
-  echo "    - delete the old 'shop' record if there is one (it pointed to the tunnel on the PC)"
-  echo "    - add:   Type A    Name shop    IPv4 $IP    Proxy (orange cloud) ON"
-  echo "  (Use the same Proxy setting your 'yescore' record uses.)"
+  echo "    - delete the old 'shop' record (a CNAME to ...cfargotunnel.com = the tunnel on the PC)"
+  echo "    - add:   Type A    Name shop    IPv4 $IP"
+  echo "      Proxy (orange/grey cloud): exactly the same as your 'yescore.dpdns.org' record"
+  echo "  The shop works about a minute after the DNS change."
   line
   if [ "${USES_SSL:-0}" = 1 ] && command -v certbot >/dev/null; then
     read -r -p "  yescore uses an HTTPS certificate here. Add the DNS record, wait 1 minute, then press Enter to get one for the shop... " _

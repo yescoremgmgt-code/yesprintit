@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { openDb, getSettings } from './lib/db.js';
+import { openDb, getSettings, saveSetting } from './lib/db.js';
 import { HttpError, sendJson } from './lib/http.js';
 import { currentUser, hashPassword } from './lib/auth.js';
 import { createGateway } from './lib/payments.js';
@@ -24,8 +24,9 @@ const APP_ORIGINS = (process.env.APP_ORIGINS || 'http://localhost,https://localh
 const dirs = {
   publicUploads: path.join(DATA_DIR, 'uploads'),
   privateUploads: path.join(DATA_DIR, 'private'),
+  app: path.join(DATA_DIR, 'app'), // the Android app (APK) customers download from the website
 };
-for (const d of [DATA_DIR, dirs.publicUploads, dirs.privateUploads]) fs.mkdirSync(d, { recursive: true });
+for (const d of [DATA_DIR, dirs.publicUploads, dirs.privateUploads, dirs.app]) fs.mkdirSync(d, { recursive: true });
 
 // Signing secret for login tokens: APP_SECRET env, or a random one stored in the data folder.
 function loadSecret() {
@@ -60,6 +61,7 @@ const MIME = {
   '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.pdf': 'application/pdf',
   '.txt': 'text/plain; charset=utf-8',
   '.webmanifest': 'application/manifest+json', '.map': 'application/json',
+  '.apk': 'application/vnd.android.package-archive',
 };
 
 function serveFile(res, file, { cache = 'public, max-age=3600', downloadName } = {}) {
@@ -113,6 +115,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Android app verification for PWABuilder / Trusted Web Activity (set in Admin → Settings)
+    // The Android app customers download from the "Get the app" page (uploaded in Admin -> Settings)
+    if (url.pathname === '/download/yesprint.apk' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const f = path.join(dirs.app, 'yesprint.apk');
+      const meta = getSettings(db).app_download || {};
+      if (!meta.enabled || !fs.existsSync(f)) throw new HttpError(404, 'The app is not available right now');
+      if (req.method === 'GET') saveSetting(db, 'app_download', { ...meta, downloads: (meta.downloads || 0) + 1 });
+      const name = `YES-Print-${(meta.version || 'app').replace(/[^A-Za-z0-9._-]/g, '')}.apk`;
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.android.package-archive',
+        'Content-Length': fs.statSync(f).size,
+        'Content-Disposition': `attachment; filename="${name}"`,
+        'Cache-Control': 'no-cache',
+      });
+      if (req.method === 'HEAD') return res.end();
+      return fs.createReadStream(f).pipe(res);
+    }
     if (url.pathname === '/.well-known/assetlinks.json') {
       const v = getSettings(db).android?.assetlinks;
       const body = typeof v === 'string' && v.trim() ? v : '[]';

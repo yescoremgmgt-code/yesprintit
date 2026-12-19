@@ -5,7 +5,9 @@
 # Your data (orders, designs, uploads, logins) in data/ is not touched.
 set -e
 cd "$(dirname "$0")/.."
-RUN_USER="$(stat -c %U server/index.js)"
+# the user the store runs as (from the service), so the data folder keeps the right owner
+RUN_USER="$(systemctl show yesprint -p User --value 2>/dev/null)"
+[ -n "$RUN_USER" ] || RUN_USER="$(stat -c %U data 2>/dev/null || echo root)"
 chown -R "$RUN_USER":"$RUN_USER" .
 echo "Building the website..."
 sudo -u "$RUN_USER" npm --prefix client install --no-audit --no-fund

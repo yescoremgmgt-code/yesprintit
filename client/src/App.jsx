@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
+import GetApp from './pages/GetApp.jsx';
 import { useRouter, matchPath } from './lib/router.jsx';
 import { APP_MODE } from './lib/api.js';
 import { setupBackButton } from './lib/native.js';
@@ -28,6 +29,7 @@ const ROUTES = [
   ['/account', () => <Account />],
   ['/account/orders/:no', (p) => <OrderDetail no={p.no} />],
   ['/about', () => <About />],
+  ['/app', () => <GetApp />],
   ['/policies/:kind', (p) => <Policy kind={p.kind} />],
 ];
 

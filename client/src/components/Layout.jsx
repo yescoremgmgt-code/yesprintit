@@ -3,7 +3,8 @@ import { Link, useRouter } from '../lib/router.jsx';
 import { useStore } from '../lib/store.jsx';
 import { Icon } from './ui.jsx';
 import { waLink } from '../lib/format.js';
-import { assetUrl, APP_MODE } from '../lib/api.js';
+import { assetUrl, APP_MODE, isInstalledApp } from '../lib/api.js';
+import { isAndroid } from '../pages/GetApp.jsx';
 import { HeaderSearch } from './Search.jsx';
 
 export function Logo({ dark = false }) {
@@ -22,14 +23,45 @@ export function Logo({ dark = false }) {
   );
 }
 
+/** Slim "Get the app" strip for visitors on Android phones (hidden for 14 days after closing). */
+function AppStrip() {
+  const KEY = 'yp_app_strip_closed';
+  const [show, setShow] = useState(() => {
+    try {
+      return Date.now() - Number(localStorage.getItem(KEY) || 0) > 14 * 864e5;
+    } catch {
+      return true;
+    }
+  });
+  if (!show) return null;
+  const close = () => {
+    try {
+      localStorage.setItem(KEY, String(Date.now()));
+    } catch {
+      /* ignore */
+    }
+    setShow(false);
+  };
+  return (
+    <div className="app-strip">
+      <img src="/icons/icon-192.png" alt="" />
+      <span><b>Get the YES Print app</b><small>Faster ordering &amp; order tracking</small></span>
+      <Link to="/app" className="btn btn-sm app-strip-btn">Install</Link>
+      <button onClick={close} aria-label="Close"><Icon name="x" size={16} /></button>
+    </div>
+  );
+}
+
 export function Header() {
   const { cart, user, config } = useStore();
-  const { navigate } = useRouter();
+  const { navigate, path } = useRouter();
   const [open, setOpen] = useState(false);
   const [bar, setBar] = useState(true);
   const count = cart.length;
+  const inApp = isInstalledApp() || APP_MODE !== 'web';
   return (
     <>
+      {config?.app?.available && !inApp && isAndroid() && path !== '/app' && <AppStrip />}
       {bar && (
         <div className="topbar">
           PAN India delivery on premium printing — Always Yes.{' '}
@@ -48,6 +80,7 @@ export function Header() {
             <Link to="/templates" activeClass="active">Templates</Link>
             <Link to="/shop?first=profession">Professions</Link>
             <Link to="/about" activeClass="active">About &amp; Contact</Link>
+            {config?.app?.available && !inApp && <Link to="/app" activeClass="active" className="nav-app"><Icon name="download" size={15} /> Get the app</Link>}
             {user?.role === 'admin' && <Link to="/admin" activeClass="active">Admin</Link>}
             {user?.role === 'designer' && <Link to="/admin/templates" activeClass="active">Templates portal</Link>}
           </nav>
@@ -97,6 +130,7 @@ export function Footer() {
           <Link to="/account">My Orders</Link>
           <Link to="/policies/shipping">Shipping Policy</Link>
           <Link to="/policies/refund">Refund &amp; Reprint Policy</Link>
+          {config?.app?.available && <Link to="/app">Download Android app</Link>}
         </div>
         <div>
           <h4>Get in touch</h4>

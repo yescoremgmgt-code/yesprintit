@@ -116,14 +116,25 @@ systemctl is-active cloudflared; ls /etc/cloudflared ~/.cloudflared 2>/dev/null
 
 ---
 
-## Updating later (on the VPS)
+## Updating the website later (one click from the PC)
 
-1. Copy the update zip to the VPS: `scp yesprint-update.zip root@YOUR_VPS_IP:/opt/`
-2. On the VPS:
+1. Make your changes on the PC, or unzip an update from Claude over `D:\yes\yesprint-store`.
+   You can check them locally first with `start.bat` → http://localhost:8080.
+2. Double-click **`deploy-vps.bat`**.
+   - The first time, it asks for your VPS login (e.g. `root@123.45.67.89`) and remembers it.
+   - It sends only the code. Orders, customers, designs, photos and keys stay on the VPS untouched.
+   - It rebuilds and restarts the store, which takes about a minute. The website and both apps
+     show the change straight away, with no new APK.
 
-   ```bash
-   cd /opt && unzip -o yesprint-update.zip && cd yesprint-store && sudo bash vps/update.sh
-   ```
+To skip typing the VPS password every time, run this once in PowerShell on the PC:
+
+```powershell
+ssh-keygen -t ed25519            # press Enter for every question
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@YOUR_VPS_IP "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+```
+
+Important: once the store runs on the VPS, the PC copy is only for editing code. Its
+orders and customers are an old copy, so don't take orders on the PC.
 
 ## Useful commands
 

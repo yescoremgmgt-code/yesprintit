@@ -10,7 +10,7 @@ export const isNativeApp = () => !!(window.Capacitor && window.Capacitor.isNativ
 // In "live" mode the Android apps load these pages straight from the store server and say which app they are
 // with ?app=customer or ?app=admin on the first page. Remember that for the rest of the session.
 // Installed app: Capacitor (Android Studio build), PWABuilder/Trusted Web Activity, or "Add to Home screen"
-const isInstalledApp = () => {
+export const isInstalledApp = () => {
   if (isNativeApp()) return true;
   try {
     return window.matchMedia('(display-mode: standalone)').matches || document.referrer.startsWith('android-app://');
@@ -78,9 +78,14 @@ export async function api(path, { method = 'GET', body } = {}) {
 
 /** Upload a file with progress. kind = design | image | proof */
 export function uploadFile(file, kind, onProgress) {
+  return uploadTo(`/api/uploads?kind=${kind}`, file, onProgress);
+}
+
+/** Send one file as the request body to an API path (used for designs, photos and the Android app). */
+export function uploadTo(apiPath, file, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${API_BASE}/api/uploads?kind=${kind}`);
+    xhr.open('POST', `${API_BASE}${apiPath}`);
     const t = getToken();
     if (t) xhr.setRequestHeader('Authorization', `Bearer ${t}`);
     xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));

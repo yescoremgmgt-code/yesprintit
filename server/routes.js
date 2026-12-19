@@ -169,6 +169,7 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
       design: s.design,
       shipping: s.shipping,
       homepage: s.homepage,
+      app: appInfo(),
       gateway: gateway.publicConfig(),
       categories: db.prepare('SELECT DISTINCT category FROM products WHERE active = 1 ORDER BY category').all().map((x) => x.category),
       // Industries that have live templates, in the order set in Admin → Templates → Industries
@@ -1070,6 +1071,59 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
   });
 
   // ---------- Android app verification (PWABuilder / Trusted Web Activity) ----------
+  // ---------- Android app download ("Get the app" page) ----------
+  const APK = () => path.join(dirs.app, 'yesprint.apk');
+  function appInfo() {
+    const m = getSettings(db).app_download || {};
+    const ok = !!m.enabled && fs.existsSync(APK());
+    return ok ? { available: true, version: m.version || '', notes: m.notes || '', size: m.size || 0, updated_at: m.uploaded_at || null, url: '/download/yesprint.apk' } : { available: false };
+  }
+  r.get('/api/app', () => appInfo());
+  r.get('/api/admin/app', (ctx) => {
+    requireAdmin(ctx);
+    const m = getSettings(db).app_download || {};
+    return { ...m, file_present: fs.existsSync(APK()) };
+  });
+  r.post('/api/admin/app', async (ctx) => {
+    requireAdmin(ctx);
+    const original = str(decodeURIComponent(ctx.req.headers['x-file-name'] || ''), 200);
+    if (!original.toLowerCase().endsWith('.apk')) fail(400, 'Choose the .apk file (from the PWABuilder zip or Android Studio)');
+    const buf = await readBody(ctx.req, 150 * 1024 * 1024);
+    // an APK is a zip file that contains AndroidManifest.xml
+    if (buf.length < 1000 || buf.readUInt32LE(0) !== 0x04034b50 || !buf.includes(Buffer.from('AndroidManifest.xml'))) {
+      fail(400, 'This file is not a valid Android app (APK)');
+    }
+    const tmp = APK() + '.uploading';
+    fs.writeFileSync(tmp, buf);
+    fs.renameSync(tmp, APK());
+    const old = getSettings(db).app_download || {};
+    const meta = {
+      ...old,
+      enabled: true,
+      original_name: original,
+      size: buf.length,
+      sha256: crypto.createHash('sha256').update(buf).digest('hex'),
+      uploaded_at: now(),
+      version: str(ctx.query.get('version'), 30) || old.version || '',
+    };
+    saveSetting(db, 'app_download', meta);
+    return { ...meta, file_present: true };
+  });
+  r.put('/api/admin/app', async (ctx) => {
+    requireAdmin(ctx);
+    const b = await readJson(ctx.req);
+    const old = getSettings(db).app_download || {};
+    const meta = { ...old, version: str(b.version, 30), notes: str(b.notes, 500), enabled: !!b.enabled };
+    saveSetting(db, 'app_download', meta);
+    return { ...meta, file_present: fs.existsSync(APK()) };
+  });
+  r.del('/api/admin/app', (ctx) => {
+    requireAdmin(ctx);
+    fs.rmSync(APK(), { force: true });
+    saveSetting(db, 'app_download', { enabled: false, downloads: (getSettings(db).app_download || {}).downloads || 0 });
+    return { ok: true };
+  });
+
   r.get('/api/admin/android', (ctx) => {
     requireAdmin(ctx);
     return { assetlinks: getSettings(db).android?.assetlinks || '' };
