@@ -28,7 +28,7 @@ const optionText = (lineOrItem) =>
   (lineOrItem.selections || []).filter((s) => s.price > 0 || true).map((s) => s.choice).join(' · ');
 
 export function Cart() {
-  const { cart, updateCartItem, removeFromCart } = useStore();
+  const { cart, updateCartItem, removeFromCart, config } = useStore();
   const { navigate } = useRouter();
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState('');

@@ -6,6 +6,7 @@ import { setupBackButton } from './lib/native.js';
 import { Logo } from './components/Layout.jsx';
 import { Header, Footer, WhatsAppFloat } from './components/Layout.jsx';
 import { Spinner } from './components/ui.jsx';
+import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import Home from './pages/Home.jsx';
 import ProductDetail from './pages/ProductDetail.jsx';
 import { Products, Templates } from './pages/Products.jsx';
@@ -55,7 +56,7 @@ export default function App() {
   }, [path]);
 
   if (path.startsWith('/admin')) {
-    return <Suspense fallback={<Spinner />}><Admin /></Suspense>;
+    return <ErrorBoundary resetKey={path}><Suspense fallback={<Spinner />}><Admin /></Suspense></ErrorBoundary>;
   }
   if (adminApp) {
     if (!adminAllowed) return <Spinner />;
@@ -83,12 +84,14 @@ export default function App() {
     <>
       <Header />
       <main style={{ minHeight: '60vh' }}>
-        {page || (
-          <div className="container empty" style={{ padding: '100px 20px' }}>
-            <h1>Page not found</h1>
-            <a href="/">Go to home page</a>
-          </div>
-        )}
+        <ErrorBoundary resetKey={path}>
+          {page || (
+            <div className="container empty" style={{ padding: '100px 20px' }}>
+              <h1>Page not found</h1>
+              <a href="/">Go to home page</a>
+            </div>
+          )}
+        </ErrorBoundary>
       </main>
       <Footer />
       <WhatsAppFloat />
