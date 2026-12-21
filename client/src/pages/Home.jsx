@@ -7,7 +7,6 @@ import { TemplateCard, TemplatePhotos } from '../components/ProductCard.jsx';
 import { BannerSlider, CategoryStrip, TrustStrip, Row, MiniCard, DesignCard, ProfessionTile, FeedCard } from '../components/StoreRows.jsx';
 import { waLink } from '../lib/format.js';
 import { createMatcher } from '../lib/catalog.js';
-import { getRecent } from '../lib/recent.js';
 import { useCatalog } from './Shop.jsx';
 
 const CLIENTS = ['Shri Surgicare Hospital', 'Niramaya Hospital', 'NextGen Hospital', 'Prince Hospital', 'Fortis Care', 'Multicare Health Point Hospital', 'Sunrise Multispeciality Hospital'];
@@ -118,11 +117,10 @@ function RowSkeleton() {
 }
 
 export default function Home() {
-  const { config } = useStore();
+  const { config, recent } = useStore();
   const [templates, setTemplates] = useState([]);
   const [industry, setIndustry] = useState('');
   const [preview, setPreview] = useState(null);
-  const [recent] = useState(getRecent);
   const catalog = useCatalog(true);
   const m = useMemo(() => (catalog ? createMatcher(catalog) : null), [catalog]);
 

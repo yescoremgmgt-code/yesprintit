@@ -149,6 +149,20 @@ function migrate(db) {
     UNIQUE(order_id, product_id)
   );
   CREATE INDEX IF NOT EXISTS idx_reviews_product ON reviews(product_id);`);
+  // login with mobile number: 10-digit number kept in phone_norm
+  addColumn(db, 'users', 'phone_norm', 'TEXT');
+  for (const u of db.prepare("SELECT id, phone FROM users WHERE phone_norm IS NULL AND phone IS NOT NULL AND phone != ''").all()) {
+    db.prepare('UPDATE users SET phone_norm = ? WHERE id = ?').run(normPhone(u.phone) || null, u.id);
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone_norm)');
+  // cart, recently viewed and searches saved on the customer's account (any phone / computer)
+  db.exec(`CREATE TABLE IF NOT EXISTS user_data (
+    user_id INTEGER PRIMARY KEY,
+    cart TEXT NOT NULL DEFAULT '[]',
+    recent TEXT NOT NULL DEFAULT '[]',
+    searches TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
   // payment stages per order + every payment received (online or recorded by admin)
   addColumn(db, 'orders', 'payment_plan', 'TEXT');
   db.exec(`CREATE TABLE IF NOT EXISTS payments (
@@ -224,4 +238,13 @@ export function tx(db, fn) {
     db.exec('ROLLBACK');
     throw e;
   }
+}
+
+
+/** "+91 98765-43210" / "098765 43210" / "9876543210" -> "9876543210"; '' if it is not an Indian mobile number. */
+export function normPhone(p) {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return /^[6-9][0-9]{9}$/.test(d) ? d : '';
 }

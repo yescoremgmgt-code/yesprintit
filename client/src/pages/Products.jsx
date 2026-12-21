@@ -9,7 +9,7 @@ import { Link } from '../lib/router.jsx';
 
 export function Products() {
   const { query, navigate } = useRouter();
-  const { config } = useStore();
+  const { config, user, requireAccount, addSearch } = useStore();
   const [items, setItems] = useState(null);
   const [q, setQ] = useState(query.get('q') || '');
   const category = query.get('category') || '';
@@ -42,7 +42,10 @@ export function Products() {
         <div className="row" style={{ marginBottom: 26 }}>
           <div className="search" style={{ flex: '1 1 320px' }}>
             <Icon name="search" size={18} />
-            <input ref={inputRef} className="input" placeholder="Search products…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input ref={inputRef} className="input" placeholder="Search products…" value={q}
+              onFocus={(e) => { if (!user) { e.target.blur(); requireAccount('search'); } }}
+              onChange={(e) => user && setQ(e.target.value)}
+              onBlur={() => user && q.trim() && addSearch(q)} />
           </div>
           <div className="chips">
             <button className={`chip ${!category ? 'active' : ''}`} onClick={() => setCat('')}>All</button>
@@ -63,7 +66,7 @@ export function Products() {
 
 export function Templates() {
   const { query, navigate } = useRouter();
-  const { config } = useStore();
+  const { config, user, requireAccount, addSearch } = useStore();
   const [items, setItems] = useState(null);
   const [q, setQ] = useState('');
   const [preview, setPreview] = useState(null);
@@ -87,7 +90,10 @@ export function Templates() {
       <div className="container" style={{ padding: '28px 24px 80px' }}>
         <div className="search" style={{ marginBottom: 16 }}>
           <Icon name="search" size={18} />
-          <input className="input" placeholder="Search templates…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" placeholder="Search templates…" value={q}
+            onFocus={(e) => { if (!user) { e.target.blur(); requireAccount('search'); } }}
+            onChange={(e) => user && setQ(e.target.value)}
+            onBlur={() => user && q.trim() && addSearch(q)} />
         </div>
         <div className="chips" style={{ marginBottom: 28 }}>
           <button className={`chip ${!industry ? 'active' : ''}`} onClick={() => setInd('')}>All</button>

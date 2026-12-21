@@ -3,21 +3,30 @@ import { PaymentStages } from '../components/Payments.jsx';
 import { RateOrder } from '../components/Reviews.jsx';
 import { api, downloadFile, APP_MODE } from '../lib/api.js';
 import { Link, useRouter } from '../lib/router.jsx';
-import { useStore } from '../lib/store.jsx';
+import { useStore, takePendingAdd } from '../lib/store.jsx';
 import { Icon, Spinner, ErrorBox, Field, StatusBadge, PaymentBadge, Thumb } from '../components/ui.jsx';
 import { inr, fmtDate, STATUS_STEPS, waLink } from '../lib/format.js';
 import { DesignSummary } from './Cart.jsx';
 
 export function Login({ register = false }) {
-  const { login, user } = useStore();
+  const { login, user, addToCart, notify, config } = useStore();
   const { query, navigate } = useRouter();
   const next = query.get('next') || '/account';
-  const [f, setF] = useState({ name: '', email: '', phone: '', password: '' });
+  const [f, setF] = useState({ name: '', email: '', phone: '', password: '', login: '' });
+  const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (user) navigate(next.startsWith('/') ? next : '/account', { replace: true });
+    if (!user) return;
+    // they tried to add something before having an account: put it in the cart now
+    const pending = takePendingAdd();
+    if (pending?.item) {
+      addToCart(pending.item);
+      notify(`${pending.item.name} added to cart`);
+      return navigate(pending.goCheckout ? '/checkout' : '/cart', { replace: true });
+    }
+    navigate(next.startsWith('/') ? next : '/account', { replace: true });
   }, [user]);
 
   async function submit(e) {
@@ -25,7 +34,8 @@ export function Login({ register = false }) {
     setError('');
     setBusy(true);
     try {
-      const r = await api(register ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body: f });
+      const body = register ? { name: f.name, phone: f.phone, email: f.email, password: f.password } : { login: f.login, password: f.password };
+      const r = await api(register ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body });
       login(r.token, r.user);
     } catch (err) {
       setError(err.message);
@@ -39,13 +49,32 @@ export function Login({ register = false }) {
     <div className="container">
       <form className="card card-pad auth-box stack" onSubmit={submit}>
         <h1 style={{ fontSize: '1.7rem' }}>{register ? 'Create your account' : 'Welcome back'}</h1>
-        <p className="muted small" style={{ marginTop: 0 }}>{register ? 'Track orders, approve proofs and reorder in one click.' : 'Log in to upload designs, place orders and approve proofs.'}</p>
-        {register && <Field label="Full name"><input className="input" value={f.name} onChange={set('name')} required /></Field>}
-        <Field label="Email"><input className="input" type="email" value={f.email} onChange={set('email')} required autoComplete="email" /></Field>
-        {register && <Field label="Mobile number"><input className="input" value={f.phone} onChange={set('phone')} required inputMode="tel" /></Field>}
+        <p className="muted small" style={{ marginTop: 0 }}>
+          {register ? 'Your orders, cart and searches are saved to your account — on the app and the website.' : 'Log in with your mobile number (or email) and password.'}
+        </p>
+        {register ? (
+          <>
+            <Field label="Full name"><input className="input" value={f.name} onChange={set('name')} required autoComplete="name" /></Field>
+            <Field label="Mobile number">
+              <div className="input-prefix"><span>+91</span><input className="input" value={f.phone} onChange={set('phone')} required inputMode="numeric" maxLength={14} placeholder="10-digit mobile number" autoComplete="tel-national" /></div>
+            </Field>
+            <Field label="Email (optional)" hint="For order updates and GST invoices"><input className="input" type="email" value={f.email} onChange={set('email')} autoComplete="email" /></Field>
+          </>
+        ) : (
+          <Field label="Mobile number or email">
+            <input className="input" value={f.login} onChange={set('login')} required autoComplete="username" placeholder="e.g. 9876543210" />
+          </Field>
+        )}
         <Field label="Password" hint={register ? 'At least 8 characters' : null}>
-          <input className="input" type="password" value={f.password} onChange={set('password')} required autoComplete={register ? 'new-password' : 'current-password'} />
+          <div className="input-suffix-btn">
+            <input className="input" type={show ? 'text' : 'password'} value={f.password} onChange={set('password')} required autoComplete={register ? 'new-password' : 'current-password'} />
+            <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}><Icon name="eye" size={18} /></button>
+          </div>
         </Field>
+        {!register && APP_MODE !== 'admin' && (
+          <a className="small" style={{ alignSelf: 'flex-end', marginTop: -6 }} target="_blank" rel="noreferrer"
+            href={waLink(config?.business?.whatsapp, 'Hi, I forgot my YES Print account password. My mobile number is: ')}>Forgot password?</a>
+        )}
         <ErrorBox error={error} />
         <button className="btn btn-primary btn-lg btn-block" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Log in'}</button>
         {APP_MODE !== 'admin' && <p className="small center">

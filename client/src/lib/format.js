@@ -35,4 +35,9 @@ export const startingPrice = (p) => {
   return slabs.length ? Math.min(...slabs.map((s) => s.price)) : 0;
 };
 
-export const waLink = (number, text) => `https://wa.me/${number || '918847037612'}?text=${encodeURIComponent(text || 'Hi YES Print, I need a printing quote.')}`;
+/** WhatsApp link; a 10-digit Indian mobile number gets the 91 country code added. */
+export const waLink = (number, text) => {
+  let n = String(number || '918847037612').replace(/\D/g, '');
+  if (n.length === 10) n = `91${n}`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(text || 'Hi YES Print, I need a printing quote.')}`;
+};

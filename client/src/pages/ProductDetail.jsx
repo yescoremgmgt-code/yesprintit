@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, uploadFile, assetUrl } from '../lib/api.js';
 import { Link, useRouter } from '../lib/router.jsx';
-import { useStore } from '../lib/store.jsx';
+import { useStore, setPendingAdd } from '../lib/store.jsx';
 import { Icon, Thumb, Spinner, ErrorBox, Modal } from '../components/ui.jsx';
 import { TemplatePhotos, TagBadges } from '../components/ProductCard.jsx';
 import { inr, fmtSize, waLink } from '../lib/format.js';
 import { priceLine, slabPrice } from '../../../shared/pricing.js';
 import { Stars } from '../components/StoreRows.jsx';
 import { ProductReviews } from '../components/Reviews.jsx';
-import { addRecent } from '../lib/recent.js';
 
 export default function ProductDetail({ slug }) {
   const { query, navigate, path } = useRouter();
-  const { config, user, addToCart, notify } = useStore();
+  const { config, user, addToCart, notify, addRecent, requireAccount } = useStore();
   const [p, setP] = useState(null);
   const [notFound, setNotFound] = useState(false);
   const [img, setImg] = useState(0);
@@ -93,7 +92,14 @@ export default function ProductDetail({ slug }) {
       if (!file) return setError('Upload your design file');
       Object.assign(design, { file_id: file.id, file_name: file.name, instructions: instructions.trim() });
     }
-    addToCart({ product_id: p.id, slug: p.slug, name: p.name, category: p.category, image: images[0] || null, qty: Math.floor(qty), options, design });
+    const item = { product_id: p.id, slug: p.slug, name: p.name, category: p.category, image: images[0] || null, qty: Math.floor(qty), options, design };
+    if (!user) {
+      // keep what they chose; it goes into the cart right after they sign up / log in
+      setPendingAdd(item, goCheckout);
+      requireAccount('cart');
+      return;
+    }
+    addToCart(item);
     notify(`${p.name} added to cart`);
     navigate(goCheckout ? '/checkout' : '/cart');
   }
@@ -199,7 +205,7 @@ export default function ProductDetail({ slug }) {
                     <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.cdr,.ai,.psd,.eps,.svg,.zip,.tif,.tiff" onChange={(e) => e.target.files[0] && doUpload(e.target.files[0], 'design')} />
                   </label>
                 ) : (
-                  <div className="info-box">Please <Link to={loginLink}><b>log in or create an account</b></Link> to upload your design. It takes 30 seconds.</div>
+                  <div className="info-box">Please <a href={loginLink} onClick={(e) => { e.preventDefault(); requireAccount('upload'); }}><b>create a free account or log in</b></a> to upload your design. It takes 30 seconds.</div>
                 )}
                 {Number(config.design?.upload_charge) > 0 && (
                   <div className="tiny muted">Own-design handling charge: {inr(config.design.upload_charge)} per item (file check &amp; print setup).</div>

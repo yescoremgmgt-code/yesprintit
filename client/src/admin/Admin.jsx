@@ -5,7 +5,7 @@ import { api, downloadFile, uploadFile, APP_MODE } from '../lib/api.js';
 import { Link, useRouter, matchPath } from '../lib/router.jsx';
 import { useStore } from '../lib/store.jsx';
 import { Icon, Spinner, ErrorBox, Field, StatusBadge, PaymentBadge, Thumb } from '../components/ui.jsx';
-import { inr, fmtDate, fmtSize, STATUS_LABEL, PAYMENT_LABEL, startingPrice } from '../lib/format.js';
+import { inr, fmtDate, fmtSize, STATUS_LABEL, PAYMENT_LABEL, startingPrice, waLink } from '../lib/format.js';
 import { ProductForm } from './Catalog.jsx';
 import { TemplatesAdmin } from './Templates.jsx';
 import { TeamAdmin } from './Team.jsx';
@@ -404,26 +404,60 @@ function ProductsAdmin() {
 }
 
 function CustomersAdmin() {
+  const { config } = useStore();
   const [items, setItems] = useState(null);
+  const [q, setQ] = useState('');
+  const [reset, setReset] = useState(null); // { name, phone, password }
   useEffect(() => {
     api('/api/admin/customers').then(setItems);
   }, []);
   if (!items) return <Spinner />;
+
+  // Customers who forgot their password: make a new one and send it to them on WhatsApp
+  async function resetPassword(u) {
+    if (!window.confirm(`Make a new password for ${u.name}? Their old password will stop working.`)) return;
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const pw = Array.from(crypto.getRandomValues(new Uint32Array(8)), (n) => abc[n % abc.length]).join('');
+    await api(`/api/admin/team/${u.id}`, { method: 'PUT', body: { new_password: pw } });
+    setReset({ name: u.name, phone: u.phone, password: pw });
+  }
+  const t = q.trim().toLowerCase();
+  const list = t ? items.filter((u) => [u.name, u.email, u.phone].some((v) => String(v || '').toLowerCase().includes(t))) : items;
+  const site = window.location.origin;
+
   return (
     <>
-      <h1>Customers</h1>
+      <div className="row" style={{ flexWrap: 'wrap', marginBottom: 12 }}>
+        <h1 style={{ margin: 0 }}>Customers <span className="muted small">({items.length})</span></h1>
+        <div className="spacer" />
+        <input className="input" style={{ maxWidth: 260 }} placeholder="Search name, mobile, email…" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {reset && (
+        <div className="ok-box stack" style={{ marginBottom: 14 }}>
+          <div>New password for <b>{reset.name}</b>: <code className="code-inline" style={{ fontSize: '1rem' }}>{reset.password}</code></div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <a className="btn btn-wa btn-sm" target="_blank" rel="noreferrer"
+              href={waLink(reset.phone, `Hi ${reset.name}, your new YES Print password is: ${reset.password}\nLog in at ${site}/login with your mobile number. You can change the password in My Account.`)}>
+              <Icon name="chat" size={15} /> Send on WhatsApp
+            </a>
+            <button className="btn btn-outline btn-sm" onClick={() => setReset(null)}>Done</button>
+          </div>
+          <span className="tiny muted">This password is shown only now.</span>
+        </div>
+      )}
       <div className="card table-wrap">
         <table className="table">
-          <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Joined</th><th>Orders</th><th>Total spent</th></tr></thead>
+          <thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Joined</th><th>Orders</th><th>Total spent</th><th /></tr></thead>
           <tbody>
-            {items.map((u) => (
+            {list.map((u) => (
               <tr key={u.id}>
                 <td><b>{u.name}</b>{u.role === 'admin' && <span className="status s-printing" style={{ marginLeft: 6 }}>admin</span>}</td>
-                <td>{u.email}</td>
-                <td><a href={`tel:${u.phone}`}>{u.phone}</a></td>
+                <td>{u.phone ? <a href={`tel:${u.phone}`}>{u.phone}</a> : '—'}</td>
+                <td className="small">{u.email || <span className="muted">—</span>}</td>
                 <td className="small">{fmtDate(u.created_at)}</td>
                 <td>{u.orders}</td>
                 <td>{inr(u.spent)}</td>
+                <td>{u.role === 'customer' && <button className="btn btn-outline btn-sm" onClick={() => resetPassword(u)}>Reset password</button>}</td>
               </tr>
             ))}
           </tbody>

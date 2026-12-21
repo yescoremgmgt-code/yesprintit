@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRouter, fail, readBody, readJson } from './lib/http.js';
-import { parseRow, getSettings, saveSetting, tx } from './lib/db.js';
+import { parseRow, getSettings, saveSetting, tx, normPhone } from './lib/db.js';
 import { hashPassword, verifyPassword, signToken, requireUser, requireAdmin, requireStaff } from './lib/auth.js';
 import { priceLine, orderTotals, shippingQuote, round2 } from '../shared/pricing.js';
 import { buildPlan, legacyPlan, applyAmount, planTotals, paymentStatusOf, stageLeft, DUE_LABEL } from '../shared/payplan.js';
@@ -35,7 +35,14 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
   };
   const getOrder = (no) => withPlan(parseRow('orders', db.prepare('SELECT * FROM orders WHERE order_no = ?').get(no)));
   const getOrderById = (id) => withPlan(parseRow('orders', db.prepare('SELECT * FROM orders WHERE id = ?').get(id)));
-  const userOut = (u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, address: u.address || null });
+  // accounts made with only a mobile number keep a hidden placeholder email (the email column must be unique)
+  const NO_EMAIL = '@no-email.yesprint';
+  const realEmail = (e) => (e && !String(e).endsWith(NO_EMAIL) ? e : '');
+  const customerOf = (id) => {
+    const c = db.prepare('SELECT id, name, email, phone FROM users WHERE id = ?').get(id);
+    return c && { ...c, email: realEmail(c.email) };
+  };
+  const userOut = (u) => ({ id: u.id, name: u.name, email: realEmail(u.email), phone: u.phone, role: u.role, address: u.address || null });
   const tokenFor = (u) => signToken({ uid: u.id }, secret);
   // average star rating from real (visible) customer reviews
   const ratingMap = () => {
@@ -262,14 +269,16 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
     const b = await readJson(ctx.req);
     const name = str(b.name, 100);
     const email = str(b.email, 200).toLowerCase();
-    const phone = str(b.phone, 20);
+    const phone = normPhone(b.phone);
     const password = String(b.password || '');
     if (name.length < 2) fail(400, 'Enter your name');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid email');
-    if (!/^[6-9][0-9]{9}$/.test(phone.replace(/^\+?91/, '').replace(/\D/g, ''))) fail(400, 'Enter a valid 10-digit mobile number');
+    if (!phone) fail(400, 'Enter a valid 10-digit mobile number');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid email, or leave it empty');
     if (password.length < 8) fail(400, 'Password must be at least 8 characters');
-    if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) fail(409, 'An account with this email already exists — please log in');
-    const res = db.prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)').run(name, email, phone, hashPassword(password));
+    if (db.prepare('SELECT id FROM users WHERE phone_norm = ?').get(phone)) fail(409, 'An account with this mobile number already exists — please log in');
+    if (email && db.prepare('SELECT id FROM users WHERE email = ?').get(email)) fail(409, 'An account with this email already exists — please log in');
+    const res = db.prepare('INSERT INTO users (name, email, phone, phone_norm, password_hash) VALUES (?, ?, ?, ?, ?)')
+      .run(name, email || `${phone}${NO_EMAIL}`, phone, phone, hashPassword(password));
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(res.lastInsertRowid);
     return { token: tokenFor(u), user: userOut(parseRow('users', u)) };
   });
@@ -279,12 +288,18 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
     const a = loginAttempts.get(ip);
     if (a && a.count >= 10 && a.until > Date.now()) fail(429, 'Too many attempts. Try again in 15 minutes.');
     const b = await readJson(ctx.req);
-    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(str(b.email, 200).toLowerCase());
-    if (!u || !verifyPassword(String(b.password || ''), u.password_hash)) {
+    // "login" = mobile number or email (older app versions send "email")
+    const id = str(b.login || b.email, 200).trim();
+    const pw = String(b.password || '');
+    const candidates = id.includes('@')
+      ? db.prepare('SELECT * FROM users WHERE email = ?').all(id.toLowerCase())
+      : normPhone(id) ? db.prepare('SELECT * FROM users WHERE phone_norm = ? ORDER BY id').all(normPhone(id)) : [];
+    const u = candidates.find((c) => verifyPassword(pw, c.password_hash));
+    if (!u) {
       const cur = a && a.until > Date.now() ? a : { count: 0, until: Date.now() + 15 * 60e3 };
       cur.count++;
       loginAttempts.set(ip, cur);
-      fail(401, 'Wrong email or password');
+      fail(401, 'Wrong mobile number / email or password');
     }
     loginAttempts.delete(ip);
     if (u.active === 0) fail(403, 'This account has been switched off. Please contact the admin.');
@@ -297,9 +312,14 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
     const user = requireUser(ctx);
     const b = await readJson(ctx.req);
     const name = str(b.name, 100) || user.name;
-    const phone = str(b.phone, 20) || user.phone;
+    let phone = user.phone;
+    if (b.phone !== undefined && str(b.phone, 20) !== user.phone) {
+      phone = normPhone(b.phone);
+      if (!phone) fail(400, 'Enter a valid 10-digit mobile number');
+      if (db.prepare('SELECT id FROM users WHERE phone_norm = ? AND id != ?').get(phone, user.id)) fail(409, 'Another account already uses this mobile number');
+    }
     const address = b.address ? addressFrom(b.address) : user.address;
-    db.prepare('UPDATE users SET name = ?, phone = ?, address = ? WHERE id = ?').run(name, phone, address ? JSON.stringify(address) : null, user.id);
+    db.prepare('UPDATE users SET name = ?, phone = ?, phone_norm = ?, address = ? WHERE id = ?').run(name, phone, normPhone(phone) || null, address ? JSON.stringify(address) : null, user.id);
     if (b.new_password) {
       const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id);
       if (!verifyPassword(String(b.current_password || ''), row.password_hash)) fail(400, 'Current password is wrong');
@@ -307,6 +327,35 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(String(b.new_password)), user.id);
     }
     return userOut({ ...user, name, phone, address });
+  });
+
+  // ---------- cart, recently viewed & searches, saved on the account ----------
+  const parseList = (v) => {
+    try {
+      const a = JSON.parse(v || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch {
+      return [];
+    }
+  };
+  const getUserData = (uid) => {
+    const r = db.prepare('SELECT * FROM user_data WHERE user_id = ?').get(uid);
+    return { cart: parseList(r?.cart), recent: parseList(r?.recent), searches: parseList(r?.searches) };
+  };
+  r.get('/api/me/data', (ctx) => getUserData(requireUser(ctx).id));
+  r.put('/api/me/data', async (ctx) => {
+    const user = requireUser(ctx);
+    const b = await readJson(ctx.req, 512 * 1024);
+    const cur = getUserData(user.id);
+    if (Array.isArray(b.cart)) {
+      cur.cart = b.cart.slice(0, 50).filter((x) => x && typeof x === 'object' && Number(x.product_id) && JSON.stringify(x).length < 8000);
+    }
+    if (Array.isArray(b.recent)) cur.recent = [...new Set(b.recent.map((x) => str(x, 120)).filter(Boolean))].slice(0, 20);
+    if (Array.isArray(b.searches)) cur.searches = [...new Set(b.searches.map((x) => str(x, 80).trim()).filter(Boolean))].slice(0, 20);
+    db.prepare(`INSERT INTO user_data (user_id, cart, recent, searches, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(user_id) DO UPDATE SET cart = excluded.cart, recent = excluded.recent, searches = excluded.searches, updated_at = CURRENT_TIMESTAMP`)
+      .run(user.id, JSON.stringify(cur.cart), JSON.stringify(cur.recent), JSON.stringify(cur.searches));
+    return cur;
   });
 
   // ---------- files ----------
@@ -649,7 +698,7 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
     } else fail(400, 'Unknown action');
 
     o = getOrder(o.order_no);
-    o.customer = db.prepare('SELECT id, name, email, phone FROM users WHERE id = ?').get(o.user_id);
+    o.customer = customerOf(o.user_id);
     return o;
   });
 
@@ -689,7 +738,7 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
       args.push(q, q, q, q);
     }
     sql += ' ORDER BY o.id DESC LIMIT 500';
-    return db.prepare(sql).all(...args).map((o) => parseRow('orders', o));
+    return db.prepare(sql).all(...args).map((o) => ({ ...parseRow('orders', o), customer_email: realEmail(o.customer_email) }));
   });
 
   r.get('/api/admin/orders/:no', async (ctx) => {
@@ -697,7 +746,7 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
     let o = getOrder(ctx.params.no);
     if (!o) fail(404, 'Order not found');
     if (await reconcile(o)) o = getOrder(o.order_no);
-    o.customer = db.prepare('SELECT id, name, email, phone FROM users WHERE id = ?').get(o.user_id);
+    o.customer = customerOf(o.user_id);
     return o;
   });
 
@@ -730,7 +779,7 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
     if (b.note) log(`Note: ${str(b.note, 1000)}`);
     fields.history = history;
     o = updateOrder(o, fields);
-    o.customer = db.prepare('SELECT id, name, email, phone FROM users WHERE id = ?').get(o.user_id);
+    o.customer = customerOf(o.user_id);
     return o;
   });
 
@@ -1147,7 +1196,7 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
   });
 
   // ---------- team (admins + designers) ----------
-  const teamOut = (u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, active: u.active !== 0, created_at: u.created_at });
+  const teamOut = (u) => ({ id: u.id, name: u.name, email: realEmail(u.email), phone: u.phone, role: u.role, active: u.active !== 0, created_at: u.created_at });
 
   r.get('/api/admin/team', (ctx) => {
     requireAdmin(ctx);
@@ -1199,14 +1248,14 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
     requireAdmin(ctx);
     return db.prepare(`SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at,
         COUNT(o.id) AS orders, COALESCE(SUM(CASE WHEN o.status != 'cancelled' THEN o.total END), 0) AS spent
-      FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.id ORDER BY u.id DESC`).all();
+      FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.id ORDER BY u.id DESC`).all().map((c) => ({ ...c, email: realEmail(c.email) }));
   });
 
   r.get('/api/admin/reviews', (ctx) => {
     requireAdmin(ctx);
     return db.prepare(`SELECT rv.*, p.name AS product_name, p.slug AS product_slug, o.order_no, u.email AS user_email
       FROM reviews rv LEFT JOIN products p ON p.id = rv.product_id LEFT JOIN orders o ON o.id = rv.order_id
-      LEFT JOIN users u ON u.id = rv.user_id ORDER BY rv.id DESC LIMIT 500`).all();
+      LEFT JOIN users u ON u.id = rv.user_id ORDER BY rv.id DESC LIMIT 500`).all().map((x) => ({ ...x, user_email: realEmail(x.user_email) }));
   });
   r.put('/api/admin/reviews/:id', async (ctx) => {
     requireAdmin(ctx);
