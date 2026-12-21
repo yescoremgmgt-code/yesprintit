@@ -41,3 +41,11 @@ export const waLink = (number, text) => {
   if (n.length === 10) n = `91${n}`;
   return `https://wa.me/${n}?text=${encodeURIComponent(text || 'Hi YES Print, I need a printing quote.')}`;
 };
+
+/** "Dr. Ravinder Kumar" -> "Ravinder" (skips titles like Dr, CA, Adv, Mr, Mrs). */
+const TITLES = /^(dr|mr|mrs|ms|miss|shri|smt|sh|er|adv|advocate|ca|cs|prof|capt|col|lt|sri|m\/s)\.?$/i;
+export function firstName(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  const real = parts.find((w) => !TITLES.test(w));
+  return real || parts[0] || 'You';
+}

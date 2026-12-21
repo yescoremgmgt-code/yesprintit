@@ -6,6 +6,7 @@ import { waLink } from '../lib/format.js';
 import { assetUrl, APP_MODE, isInstalledApp } from '../lib/api.js';
 import { isAndroid } from '../pages/GetApp.jsx';
 import { HeaderSearch } from './Search.jsx';
+import { AccountMenu } from './AccountMenu.jsx';
 
 export function Logo({ dark = false }) {
   const { config } = useStore();
@@ -85,9 +86,7 @@ export function Header() {
             {user?.role === 'designer' && <Link to="/admin/templates" activeClass="active">Templates portal</Link>}
           </nav>
           <div className="header-actions">
-            <Link to={user ? '/account' : '/login'} className="icon-btn" aria-label="Account">
-              <Icon name="user" size={18} />
-            </Link>
+            <AccountMenu />
             <Link to="/cart" className="icon-btn" aria-label="Cart">
               <Icon name="cart" size={18} />
               {count > 0 && <span className="badge-count">{count}</span>}

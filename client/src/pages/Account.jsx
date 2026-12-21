@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { PaymentStages } from '../components/Payments.jsx';
+import { legacyPlan, planTotals } from '../../../shared/payplan.js';
 import { RateOrder } from '../components/Reviews.jsx';
 import { api, downloadFile, APP_MODE } from '../lib/api.js';
 import { Link, useRouter } from '../lib/router.jsx';
 import { useStore, takePendingAdd } from '../lib/store.jsx';
 import { Icon, Spinner, ErrorBox, Field, StatusBadge, PaymentBadge, Thumb } from '../components/ui.jsx';
-import { inr, fmtDate, STATUS_STEPS, waLink } from '../lib/format.js';
+import { inr, fmtDate, STATUS_STEPS, waLink, firstName } from '../lib/format.js';
 import { DesignSummary } from './Cart.jsx';
 
 export function Login({ register = false }) {
@@ -85,11 +86,106 @@ export function Login({ register = false }) {
   );
 }
 
+const TABS = [
+  ['running', 'Running orders', 'Running'],
+  ['history', 'Order history', 'History'],
+  ['payments', 'Payments', 'Payments'],
+  ['profile', 'Profile', 'Profile'],
+];
+
+function OrderCards({ list, navigate, empty }) {
+  if (!list.length) return <div className="card empty">{empty}</div>;
+  return (
+    <div className="ocards">
+      {list.map((o) => {
+        const plan = o.payment_plan?.length ? o.payment_plan : legacyPlan(o);
+        const t = planTotals(plan, o.status);
+        const step = STATUS_STEPS.indexOf(o.status === 'changes_requested' ? 'proof_sent' : o.status);
+        return (
+          <button key={o.id} type="button" className="ocard" onClick={() => navigate(`/account/orders/${o.order_no}`)}>
+            <div className="ocard-top">
+              <b>{o.order_no}</b>
+              <StatusBadge status={o.status} />
+            </div>
+            <div className="ocard-items">{o.items.map((i) => `${i.product_name} × ${i.qty}`).join(' · ')}</div>
+            {o.status !== 'cancelled' && step >= 0 && (
+              <div className="ocard-steps" aria-hidden="true">
+                {STATUS_STEPS.map((x, i) => <i key={x} className={i <= step ? 'on' : ''} />)}
+              </div>
+            )}
+            <div className="ocard-foot">
+              <span className="small muted">{fmtDate(o.created_at)}</span>
+              <span className="spacer" />
+              {t.dueNow > 0 && o.status !== 'cancelled' && o.payment_status !== 'refunded' ? (
+                <span className="ocard-due">Pay {inr(t.dueNow)}</span>
+              ) : (
+                <PaymentBadge status={o.payment_status} />
+              )}
+              <b>{inr(o.total)}</b>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function PaymentsTab({ navigate }) {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    api('/api/me/payments').then(setD).catch(() => setD({ payments: [], due: [], totals: { paid: 0, left: 0, due_now: 0 } }));
+  }, []);
+  if (!d) return <Spinner />;
+  const METHOD = { razorpay: 'Online', cash: 'Cash', upi: 'UPI', bank: 'Bank transfer', cheque: 'Cheque', other: 'Other' };
+  return (
+    <div className="stack">
+      <div className="pay-sum">
+        <div className="card card-pad"><span className="small muted">Paid so far</span><b>{inr(d.totals.paid)}</b></div>
+        <div className={`card card-pad ${d.totals.due_now > 0 ? 'due' : ''}`}><span className="small muted">Due now</span><b>{inr(d.totals.due_now)}</b></div>
+        <div className="card card-pad"><span className="small muted">Still to pay (all orders)</span><b>{inr(d.totals.left)}</b></div>
+      </div>
+      {d.due.length > 0 && (
+        <div className="card card-pad stack">
+          <h3 style={{ margin: 0 }}>Payment due</h3>
+          {d.due.map((x) => (
+            <div key={x.order_no} className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <span><b>{x.order_no}</b> <span className="small muted">· {fmtDate(x.created_at)}</span></span>
+              <div className="spacer" />
+              <b>{inr(x.amount)}</b>
+              <button className="btn btn-primary btn-sm" onClick={() => navigate(`/account/orders/${x.order_no}#payments`)}>Pay now</button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="card card-pad">
+        <h3 style={{ marginTop: 0 }}>Payment history</h3>
+        {d.payments.length === 0 ? <p className="muted small" style={{ margin: 0 }}>No payments yet.</p> : (
+          <div className="pay-list">
+            {d.payments.map((p) => (
+              <button key={p.id} type="button" className="pay-row" onClick={() => navigate(`/account/orders/${p.order_no}`)}>
+                <span className="pay-row-main">
+                  <b>{inr(p.amount)}</b>
+                  <small>{p.order_no}{p.stage ? ` · ${p.stage}` : ''}</small>
+                </span>
+                <span className="pay-row-side">
+                  <span>{p.method === 'razorpay' ? `Online${p.pay_method ? ` · ${p.pay_method.toUpperCase()}` : ''}` : METHOD[p.method] || p.method}</span>
+                  <small>{fmtDate(p.paid_at || p.created_at)}{p.gateway_payment_id || p.reference ? ` · ${p.gateway_payment_id || p.reference}` : ''}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function Account() {
   const { user, authReady, logout, setUser, notify } = useStore();
-  const { navigate } = useRouter();
+  const { navigate, query } = useRouter();
   const [orders, setOrders] = useState(null);
-  const [tab, setTab] = useState('orders');
+  const tab = TABS.some(([k]) => k === query.get('tab')) ? query.get('tab') : 'running';
+  const setTab = (k) => navigate(`/account?tab=${k}`, { replace: true });
   const [form, setForm] = useState(null);
   const [error, setError] = useState('');
 
@@ -97,7 +193,7 @@ export function Account() {
     if (authReady && !user) navigate('/login?next=/account', { replace: true });
     if (user) {
       api('/api/orders').then(setOrders).catch(() => setOrders([]));
-      setForm({ name: user.name, phone: user.phone, current_password: '', new_password: '' });
+      setForm({ name: user.name, phone: user.phone, email: user.email || '', current_password: '', new_password: '' });
     }
   }, [authReady, user?.id]);
 
@@ -107,7 +203,7 @@ export function Account() {
     e.preventDefault();
     setError('');
     try {
-      const body = { name: form.name, phone: form.phone };
+      const body = { name: form.name, phone: form.phone, email: form.email };
       if (form.new_password) Object.assign(body, { current_password: form.current_password, new_password: form.new_password });
       const u = await api('/api/auth/me', { method: 'PUT', body });
       setUser(u);
@@ -117,53 +213,46 @@ export function Account() {
       setError(err.message);
     }
   }
+  const running = (orders || []).filter((o) => !['delivered', 'cancelled'].includes(o.status));
+  const done = (orders || []).filter((o) => ['delivered', 'cancelled'].includes(o.status));
 
   return (
-    <div className="container" style={{ padding: '40px 24px 80px' }}>
-      <div className="row" style={{ marginBottom: 20 }}>
-        <div>
-          <h1 style={{ fontSize: '2rem', marginBottom: 4 }}>Hi, {user.name.split(' ')[0]}</h1>
-          <span className="muted small">{user.email}</span>
+    <div className="container acct-page">
+      <div className="row" style={{ marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+        <span className="acct-avatar xl">{firstName(user.name)[0]?.toUpperCase()}</span>
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ fontSize: '1.7rem', margin: 0 }}>Hi, {firstName(user.name)}</h1>
+          <span className="muted small">{[user.phone, user.email].filter(Boolean).join(' · ')}</span>
         </div>
         <div className="spacer" />
         {user.role === 'admin' && <Link to="/admin" className="btn btn-soft btn-sm">Admin panel</Link>}
         {user.role === 'designer' && <Link to="/admin/templates" className="btn btn-soft btn-sm">Templates portal</Link>}
         <button className="btn btn-outline btn-sm" onClick={() => { logout(); navigate('/'); }}><Icon name="logout" size={16} /> Log out</button>
       </div>
-      <div className="tabs" style={{ maxWidth: 360 }}>
-        <button className={tab === 'orders' ? 'active' : ''} onClick={() => setTab('orders')}>My orders</button>
-        <button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>Profile</button>
+      <div className="acct-tabs" role="tablist">
+        {TABS.map(([k, label, short]) => (
+          <button key={k} role="tab" className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
+            <span className="desk-inline">{label}</span><span className="mob-inline">{short}</span>
+            {k === 'running' && running.length > 0 && <span className="acct-badge">{running.length}</span>}
+          </button>
+        ))}
       </div>
 
-      {tab === 'orders' ? (
-        !orders ? <Spinner /> : orders.length === 0 ? (
-          <div className="card empty">No orders yet. <Link to="/products">Start your first order →</Link></div>
-        ) : (
-          <div className="card table-wrap">
-            <table className="table">
-              <thead><tr><th>Order</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th><th>Payment</th></tr></thead>
-              <tbody>
-                {orders.map((o) => (
-                  <tr key={o.id} className="click" onClick={() => navigate(`/account/orders/${o.order_no}`)}>
-                    <td><b>{o.order_no}</b></td>
-                    <td className="small">{fmtDate(o.created_at)}</td>
-                    <td className="small">{o.items.map((i) => i.product_name).join(', ')}</td>
-                    <td>{inr(o.total)}</td>
-                    <td><StatusBadge status={o.status} /></td>
-                    <td><PaymentBadge status={o.payment_status} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
-      ) : (
+      {tab === 'running' && (!orders ? <Spinner /> : (
+        <OrderCards list={running} navigate={navigate} empty={<>No running orders. <Link to="/products">Start a new order →</Link></>} />
+      ))}
+      {tab === 'history' && (!orders ? <Spinner /> : (
+        <OrderCards list={done} navigate={navigate} empty={<>Your delivered and cancelled orders will show here.</>} />
+      ))}
+      {tab === 'payments' && <PaymentsTab navigate={navigate} />}
+      {tab === 'profile' && (
         <form className="card card-pad stack" style={{ maxWidth: 520 }} onSubmit={saveProfile}>
           <Field label="Name"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-          <Field label="Mobile"><input className="input" value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
-          <h4 style={{ marginTop: 20 }}>Change password</h4>
-          <Field label="Current password"><input className="input" type="password" value={form.current_password} onChange={(e) => setForm({ ...form, current_password: e.target.value })} /></Field>
-          <Field label="New password"><input className="input" type="password" value={form.new_password} onChange={(e) => setForm({ ...form, new_password: e.target.value })} /></Field>
+          <Field label="Mobile number" hint="You log in with this number"><input className="input" inputMode="numeric" value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+          <Field label="Email (optional)" hint="For order updates and GST invoices"><input className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+          <h4 style={{ marginTop: 20, marginBottom: 0 }}>Change password</h4>
+          <Field label="Current password"><input className="input" type="password" autoComplete="current-password" value={form.current_password} onChange={(e) => setForm({ ...form, current_password: e.target.value })} /></Field>
+          <Field label="New password" hint="At least 8 characters"><input className="input" type="password" autoComplete="new-password" value={form.new_password} onChange={(e) => setForm({ ...form, new_password: e.target.value })} /></Field>
           <ErrorBox error={error} />
           <button className="btn btn-primary">Save</button>
         </form>
@@ -185,6 +274,10 @@ export function OrderDetail({ no }) {
     if (authReady && !user) navigate(`/login?next=/account/orders/${no}`, { replace: true });
     if (user) api(`/api/orders/${no}`).then(setO).catch((e) => setError(e.message));
   }, [authReady, user?.id, no]);
+  // "Pay now" from the Payments tab jumps straight to the payment section
+  useEffect(() => {
+    if (o && window.location.hash === '#payments') setTimeout(() => document.getElementById('payments')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+  }, [o?.id]);
 
   if (error && !o) return <div className="container empty"><h2>{error}</h2><Link to="/account">My orders</Link></div>;
   if (!o) return <Spinner />;

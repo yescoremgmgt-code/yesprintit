@@ -318,6 +318,18 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
       if (!phone) fail(400, 'Enter a valid 10-digit mobile number');
       if (db.prepare('SELECT id FROM users WHERE phone_norm = ? AND id != ?').get(phone, user.id)) fail(409, 'Another account already uses this mobile number');
     }
+    if (b.email !== undefined) {
+      const email = str(b.email, 200).toLowerCase();
+      if (email && email !== realEmail(user.email)) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid email, or leave it empty');
+        if (db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email, user.id)) fail(409, 'Another account already uses this email');
+        db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id);
+        user.email = email;
+      } else if (!email && realEmail(user.email) && normPhone(phone)) {
+        user.email = `${normPhone(phone)}${NO_EMAIL}`; // removed their email: keep logging in by mobile
+        db.prepare('UPDATE users SET email = ? WHERE id = ?').run(user.email, user.id);
+      }
+    }
     const address = b.address ? addressFrom(b.address) : user.address;
     db.prepare('UPDATE users SET name = ?, phone = ?, phone_norm = ?, address = ? WHERE id = ?').run(name, phone, normPhone(phone) || null, address ? JSON.stringify(address) : null, user.id);
     if (b.new_password) {
@@ -444,6 +456,27 @@ export function buildRoutes({ db, secret, dirs, gateway, backup }) {
   r.get('/api/orders', (ctx) => {
     const user = requireUser(ctx);
     return db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC').all(user.id).map((o) => parseRow('orders', o));
+  });
+
+  // Customer's payment history + what is due now, across all their orders
+  r.get('/api/me/payments', (ctx) => {
+    const user = requireUser(ctx);
+    const orders = db.prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC").all(user.id).map((o) => withPlan(parseRow('orders', o)));
+    const payments = [];
+    const due = [];
+    let paid = 0;
+    let left = 0;
+    for (const o of orders) {
+      const label = Object.fromEntries((o.payment_plan || []).map((s) => [s.id, s.label]));
+      for (const p of o.payments) payments.push({ ...p, order_no: o.order_no, stage: label[p.stage_id] || (p.stage_id === 'all' ? 'Full balance' : '') });
+      if (o.status === 'cancelled' || o.payment_status === 'refunded') continue;
+      const t = planTotals(o.payment_plan, o.status);
+      paid += t.paid;
+      left += t.left;
+      if (t.dueNow > 0) due.push({ order_no: o.order_no, amount: t.dueNow, status: o.status, created_at: o.created_at });
+    }
+    payments.sort((a, b) => String(b.paid_at || b.created_at).localeCompare(String(a.paid_at || a.created_at)));
+    return { payments, due, totals: { paid: round2(paid), left: round2(left), due_now: round2(due.reduce((x, d) => x + d.amount, 0)) } };
   });
 
   const myOrder = (ctx) => {
